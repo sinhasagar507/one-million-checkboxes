@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import net from "node:net";
 import { after, before, describe, test } from "node:test";
 import { Redis } from "ioredis";
 import { connect, isSet, nextEvent, startFakeGoogle, startServer, toggle } from "./helpers.js";
@@ -100,6 +101,45 @@ describe("two servers sharing Redis", () => {
     b.socket.close();
     c.socket.close();
   });
+});
+
+test("Redis closing every connection at startup does not stop the server, and it recovers", async () => {
+  // Stands in for a refused connection, then forwards to the real Redis once `open`
+  let open = false;
+  const target = new URL(REDIS_URL);
+  const proxy = net.createServer((client) => {
+    client.on("error", () => {});
+    if (!open) return client.destroy();
+    const redis = net.connect(Number(target.port) || 6379, target.hostname);
+    redis.on("error", () => client.destroy());
+    client.pipe(redis).pipe(client);
+  });
+  await new Promise((resolve) => proxy.listen(4190, resolve));
+  const env = { STATE_BACKEND: "redis", REDIS_URL: `redis://localhost:4190${target.pathname}` };
+  const servers = [await startServer(4121, env), await startServer(4122, env)];
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // longer than the retries of one command
+    assert.equal((await fetch(`${servers[0].url}/health`)).status, 503);
+
+    open = true;
+    const deadline = Date.now() + 8000;
+    for (const { url } of servers) {
+      while ((await fetch(`${url}/health`)).status !== 200) {
+        assert.ok(Date.now() < deadline, "did not recover");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000)); // the subscriber reconnects on its own timer
+    const [a, b] = await Promise.all(servers.map((s) => connect(s.url)));
+    const seen = nextEvent(b.socket, "toggled");
+    assert.deepEqual(await toggle(a.socket, 7), { ok: true });
+    assert.deepEqual(await seen, { index: 7, checked: true });
+    a.socket.close();
+    b.socket.close();
+  } finally {
+    await Promise.all(servers.map((s) => s.stop()));
+    proxy.close();
+  }
 });
 
 describe("login required", () => {
