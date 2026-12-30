@@ -1,4 +1,4 @@
-# 1,000,000 Checkboxes
+# 1 million Checkboxes
 
 **[Watch the demo (1:26)](demo/demo.mp4)** | **[Live site](https://one-million-checkboxes-0zzk.onrender.com)**
 
