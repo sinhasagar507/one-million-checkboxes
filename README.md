@@ -1,6 +1,6 @@
 # 1 million Checkboxes
 
-**[Watch the demo (1:26)](demo/demo.mp4)** | **[Live site](https://one-million-checkboxes-0zzk.onrender.com)**
+**[Demo Video File](demo/demo.mp4)** | **[Live site](https://one-million-checkboxes-0zzk.onrender.com)**
 
 One million checkboxes shared by everyone, synced live over **Socket.IO**. Tick a box and every other visitor sees it at once. State lives in Redis, so the app can run on several servers.
 
