@@ -44,14 +44,23 @@ if (BACKEND === "redis") {
   const { createRedisStore } = await import("./src/state/redisStore.js");
   const { createRedisRateLimiter } = await import("./src/state/redisRateLimit.js");
 
-  // Fail a command quickly when Redis is down, instead of leaving users waiting
-  const pubClient = new Redis(process.env.REDIS_URL || "redis://localhost:6379", { maxRetriesPerRequest: 2 });
+  // The adapter does not catch failed commands, and one would stop the process.
+  // null = its commands wait until Redis is back instead of failing.
+  const pubClient = new Redis(process.env.REDIS_URL || "redis://localhost:6379", { maxRetriesPerRequest: null });
   // Pub/sub gets its own listening connection, separate from normal commands
   const subClient = pubClient.duplicate();
-  const dataClient = pubClient.duplicate();
+  // Fail a command quickly when Redis is down, instead of leaving users waiting
+  const dataClient = pubClient.duplicate({ maxRetriesPerRequest: 2 });
   const clients = { pub: pubClient, sub: subClient, data: dataClient };
   for (const [name, redis] of Object.entries(clients)) {
+    let up = true; // log each outage once, not every retry
+    redis.on("ready", () => (up = true));
     redis.on("error", (err) => console.error(`redis ${name}:`, err.message || err.code));
+    // Some refusals close the connection without an error, so say which host it was
+    redis.on("close", () => {
+      if (up) console.error(`redis ${name}: connection closed by ${redis.options.host}:${redis.options.port}`);
+      up = false;
+    });
   }
 
   // Adapter relays io.emit / broadcast to every server via Redis pub/sub
